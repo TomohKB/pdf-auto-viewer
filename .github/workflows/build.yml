@@ -1,1 +1,62 @@
+name: Build from PDF
 
+on:
+  push:
+    paths:
+      - "pdf/source.pdf"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - run: pip install pymupdf
+
+      - name: Extract images & build site
+        run: |
+          python << 'EOF'
+          import fitz, os, shutil
+
+          pdf = "pdf/source.pdf"
+          images = "images"
+
+          if os.path.exists(images):
+              shutil.rmtree(images)
+          os.makedirs(images)
+
+          doc = fitz.open(pdf)
+          paths=[]
+          n=0
+          for p in doc:
+              for img in p.get_images(full=True):
+                  n+=1
+                  pix=fitz.Pixmap(doc,img[0])
+                  path=f"{images}/img{n:03}.png"
+                  if pix.n-pix.alpha<4:
+                      pix.save(path)
+                  else:
+                      fitz.Pixmap(fitz.csRGB,pix).save(path)
+                  paths.append(path)
+
+          html = "<!DOCTYPE html><html lang='ja'><head><meta charset='UTF-8'>"
+          html+= "<title>PDF Viewer</title><link rel='stylesheet' href='style.css'></head><body>"
+          html+= "<h1>PDF Viewer</h1><div class='gallery'>"
+          for p in paths:
+              html+= f"<img src='{p}'>"
+          html+= "</div><div id='modal' class='modal'><span class='close'>&times;</span>"
+          html+= "<img id='modal-img'></div><script src='script.js'></script></body></html>"
+          open("index.html","w",encoding="utf-8").write(html)
+          EOF
+
+      - name: Commit build
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add .
+          git commit -m "auto build from pdf" || echo "no changes"
+          git push
